@@ -13,7 +13,7 @@
 
     <ItemGroup>
         <PackageReference Include="Soenneker.Tests.Attributes.Local" Version="11.0.200" />
-        <PackageReference Include="Soenneker.Playwrights.Installation" Version="11.0.284" />
+        <PackageReference Include="Soenneker.Playwrights.Installation" Version="11.0.285" />
         <PackageReference Include="Soenneker.Utils.Delay" Version="11.0.115" />
         <PackageReference Include="Soenneker.Utils.Test" Version="11.0.350" />
         <PackageReference Include="Soenneker.Tests.HostedUnit" Version="11.0.411" />
