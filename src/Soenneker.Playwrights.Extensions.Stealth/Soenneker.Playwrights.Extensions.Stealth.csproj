@@ -47,8 +47,8 @@
     <ItemGroup>
         <PackageReference Include="Microsoft.Playwright" Version="1.65.2" />
         <PackageReference Include="Soenneker.Asyncs.Semaphores" Version="11.0.46" />
-        <PackageReference Include="Soenneker.Extensions.String" Version="11.0.837" />
-        <PackageReference Include="Soenneker.Extensions.Task" Version="11.0.146" />
-        <PackageReference Include="Soenneker.Extensions.ValueTask" Version="11.0.139" />
+        <PackageReference Include="Soenneker.Extensions.String" Version="11.0.841" />
+        <PackageReference Include="Soenneker.Extensions.Task" Version="11.0.147" />
+        <PackageReference Include="Soenneker.Extensions.ValueTask" Version="11.0.140" />
 </ItemGroup>
 </Project>
