@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
@@ -7,6 +8,7 @@ using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
@@ -114,35 +116,47 @@ internal sealed class StealthCdpRelay : IAsyncDisposable
 
     private async Task<WebSocket?> AcceptAsync(NetworkStream stream, CancellationToken cancellationToken)
     {
-        var header = new StringBuilder();
-        var buffer = new byte[1];
-        while (header.Length < 8192)
-        {
-            if (await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false) == 0)
-                return null;
-            header.Append((char)buffer[0]);
-            if (header.Length >= 4 && header.ToString(header.Length - 4, 4) == "\r\n\r\n")
-                break;
-        }
-
-        string headers = header.ToString();
-        if (!headers.EndsWith("\r\n\r\n", StringComparison.Ordinal))
-            return null;
-        string[] lines = headers.Split("\r\n", StringSplitOptions.None);
-        if (lines[0] != $"GET {_path} HTTP/1.1")
-            return null;
-
         string? key = null;
         bool upgrade = false;
-        foreach (string line in lines)
+        byte[] header = ArrayPool<byte>.Shared.Rent(8192);
+        try
         {
-            // This endpoint is for the local Playwright driver, never browser-origin requests.
-            if (line.StartsWith("Origin:", StringComparison.OrdinalIgnoreCase))
+            // Do not read past the delimiter into the first WebSocket frame.
+            int length = 0;
+            while (length < 8192)
+            {
+                if (await stream.ReadAsync(header.AsMemory(length, 1), cancellationToken).ConfigureAwait(false) == 0)
+                    return null;
+                length++;
+                if (length >= 4 && header.AsSpan(length - 4, 4).SequenceEqual("\r\n\r\n"u8))
+                    break;
+            }
+
+            if (length < 4 || !header.AsSpan(length - 4, 4).SequenceEqual("\r\n\r\n"u8))
                 return null;
-            if (line.StartsWith("Sec-WebSocket-Key:", StringComparison.OrdinalIgnoreCase))
-                key = line[18..].Trim();
-            if (line.Equals("Upgrade: websocket", StringComparison.OrdinalIgnoreCase))
-                upgrade = true;
+
+            ReadOnlySpan<char> headers = Encoding.Latin1.GetString(header, 0, length);
+            int end = headers.IndexOf("\r\n", StringComparison.Ordinal);
+            if (end < 0 || !headers[..end].SequenceEqual($"GET {_path} HTTP/1.1"))
+                return null;
+
+            headers = headers[(end + 2)..];
+            while ((end = headers.IndexOf("\r\n", StringComparison.Ordinal)) > 0)
+            {
+                ReadOnlySpan<char> line = headers[..end];
+                // Only local driver requests, never browser-origin requests.
+                if (line.StartsWith("Origin:", StringComparison.OrdinalIgnoreCase))
+                    return null;
+                if (line.StartsWith("Sec-WebSocket-Key:", StringComparison.OrdinalIgnoreCase))
+                    key = line[18..].Trim().ToString();
+                if (line.Equals("Upgrade: websocket", StringComparison.OrdinalIgnoreCase))
+                    upgrade = true;
+                headers = headers[(end + 2)..];
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(header, clearArray: true);
         }
         if (key is null || !upgrade)
             return null;
@@ -249,24 +263,38 @@ internal sealed class StealthCdpRelay : IAsyncDisposable
 
     private static Task SendAsync(WebSocket socket, JsonObject message, CancellationToken cancellationToken)
     {
-        return socket.SendAsync(new ArraySegment<byte>(Encoding.UTF8.GetBytes(message.ToJsonString())), WebSocketMessageType.Text, true, cancellationToken);
+        return socket.SendAsync(new ArraySegment<byte>(JsonSerializer.SerializeToUtf8Bytes(message, RelayJsonContext.Default.JsonObject)), WebSocketMessageType.Text, true, cancellationToken);
     }
 
     private static async Task<JsonObject?> ReadAsync(WebSocket socket, CancellationToken cancellationToken)
     {
-        var buffer = new byte[16384];
-        using var message = new MemoryStream();
-        WebSocketReceiveResult result;
-        do
+        const int chunkSize = 16384;
+        const int maxLength = 64 * 1024 * 1024;
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(chunkSize);
+        MemoryStream? fragments = null;
+        try
         {
-            result = await socket.ReceiveAsync(new ArraySegment<byte>(buffer), cancellationToken).ConfigureAwait(false);
-            if (result.MessageType == WebSocketMessageType.Close)
-                return null;
-            if (result.MessageType != WebSocketMessageType.Text || message.Length + result.Count > 64 * 1024 * 1024)
-                throw new IOException("Invalid or oversized CDP message.");
-            message.Write(buffer, 0, result.Count);
-        } while (!result.EndOfMessage);
+            while (true)
+            {
+                ValueWebSocketReceiveResult result = await socket.ReceiveAsync(buffer.AsMemory(0, chunkSize), cancellationToken).ConfigureAwait(false);
+                if (result.MessageType == WebSocketMessageType.Close)
+                    return null;
+                if (result.MessageType != WebSocketMessageType.Text || (fragments?.Length ?? 0) + result.Count > maxLength)
+                    throw new IOException("Invalid or oversized CDP message.");
 
-        return JsonNode.Parse(message.GetBuffer().AsSpan(0, (int)message.Length))!.AsObject();
+                if (fragments is null && result.EndOfMessage)
+                    return JsonNode.Parse(buffer.AsSpan(0, result.Count))!.AsObject();
+
+                fragments ??= new MemoryStream();
+                fragments.Write(buffer, 0, result.Count);
+                if (result.EndOfMessage)
+                    return JsonNode.Parse(fragments.GetBuffer().AsSpan(0, (int)fragments.Length))!.AsObject();
+            }
+        }
+        finally
+        {
+            fragments?.Dispose();
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+        }
     }
 }
