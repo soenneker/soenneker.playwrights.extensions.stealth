@@ -16,7 +16,7 @@
         <PackageReference Include="Soenneker.Playwrights.Installation" Version="11.0.321" />
         <PackageReference Include="Soenneker.Utils.Delay" Version="11.0.123" />
         <PackageReference Include="Soenneker.Utils.Test" Version="11.0.352" />
-        <PackageReference Include="Soenneker.Tests.HostedUnit" Version="11.0.466" />
+        <PackageReference Include="Soenneker.Tests.HostedUnit" Version="11.0.468" />
         <PackageReference Include="TUnit" Version="1.95.8" />
     </ItemGroup>
 
