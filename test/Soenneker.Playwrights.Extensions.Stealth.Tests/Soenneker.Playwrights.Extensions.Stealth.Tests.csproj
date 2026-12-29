@@ -14,7 +14,7 @@
     <ItemGroup>
         <PackageReference Include="Soenneker.Tests.Attributes.Local" Version="11.0.234" />
         <PackageReference Include="Soenneker.Playwrights.Installation" Version="11.0.331" />
-        <PackageReference Include="Soenneker.Utils.Delay" Version="11.0.126" />
+        <PackageReference Include="Soenneker.Utils.Delay" Version="11.0.128" />
         <PackageReference Include="Soenneker.Utils.Test" Version="11.0.352" />
         <PackageReference Include="Soenneker.Tests.HostedUnit" Version="11.0.476" />
         <PackageReference Include="TUnit" Version="1.95.10" />
